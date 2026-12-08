@@ -41,6 +41,26 @@ func TestAcc_ResourceBasic(t *testing.T) {
 	})
 }
 
+func TestAcc_ResourceImportIdentityWithProperties(t *testing.T) {
+	data := acceptance.BuildTestData(t, "msgraph_resource", "source")
+
+	r := MSGraphTestResource{}
+
+	data.ResourceTest(t, r, []resource.TestStep{
+		{
+			Config: r.importIdentityPropertiesSource(),
+			Check: resource.ComposeTestCheckFunc(
+				check.That(data.ResourceName).Exists(r),
+				check.That(data.ResourceName).Key("id").IsUUID(),
+			),
+		},
+		{
+			Config:   r.importIdentityPropertiesPlan(),
+			PlanOnly: true,
+		},
+	})
+}
+
 func TestAcc_ResourceUpdate(t *testing.T) {
 	data := acceptance.BuildTestData(t, "msgraph_resource", "test")
 
@@ -116,6 +136,10 @@ func TestAcc_ResourceGroupMemberImport(t *testing.T) {
 					plancheck.ExpectResourceAction(data.ResourceName, plancheck.ResourceActionUpdate),
 				},
 			},
+		},
+		{
+			Config:   r.groupMemberImportIdentityWithProperties(),
+			PlanOnly: true,
 		},
 	})
 }
@@ -452,6 +476,51 @@ resource "msgraph_resource" "test" {
 `
 }
 
+func (r MSGraphTestResource) importIdentityPropertiesSource() string {
+	return `
+resource "msgraph_resource" "source" {
+  url = "applications"
+  body = {
+    displayName = "Demo App"
+    web = {
+      redirectUris = ["https://localhost:3000/callback"]
+      implicitGrantSettings = {
+        enableIdTokenIssuance = true
+      }
+    }
+  }
+}
+`
+}
+
+func (r MSGraphTestResource) importIdentityPropertiesPlan() string {
+	return fmt.Sprintf(`
+%s
+
+import {
+  to = msgraph_resource.imported
+  identity = {
+    url               = "applications"
+    id                = msgraph_resource.source.id
+    import_properties = ["displayName", "web/redirectUris", "web/implicitGrantSettings/enableIdTokenIssuance"]
+  }
+}
+
+resource "msgraph_resource" "imported" {
+  url = "applications"
+  body = {
+    displayName = "Demo App"
+    web = {
+      redirectUris = ["https://localhost:3000/callback"]
+      implicitGrantSettings = {
+        enableIdTokenIssuance = true
+      }
+    }
+  }
+}
+`, r.importIdentityPropertiesSource())
+}
+
 func (r MSGraphTestResource) basicUpdate(data acceptance.TestData) string {
 	return `
 resource "msgraph_resource" "test" {
@@ -500,6 +569,30 @@ resource "msgraph_resource" "test" {
   }
 }
 `
+}
+
+func (r MSGraphTestResource) groupMemberImportIdentityWithProperties() string {
+	return fmt.Sprintf(`
+%s
+
+import {
+  to = msgraph_resource.imported
+  identity = {
+    url               = "groups/${msgraph_resource.group.id}/members/$ref"
+    id                = msgraph_resource.servicePrincipal_application.id
+    api_version       = "beta"
+    import_properties = ["@odata.id"]
+  }
+}
+
+resource "msgraph_resource" "imported" {
+  url         = "groups/${msgraph_resource.group.id}/members/$ref"
+  api_version = "beta"
+  body = {
+    "@odata.id" = "https://graph.microsoft.com/beta/directoryObjects/${msgraph_resource.servicePrincipal_application.id}"
+  }
+}
+`, r.groupMember())
 }
 
 func (r MSGraphTestResource) groupOwnerBind(displayName string) string {
