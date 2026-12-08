@@ -825,13 +825,14 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 
 	// Construct the resource_url based on the URL pattern
 	var resourceUrl string
-	if strings.HasSuffix(urlValue, "/$ref") {
+	switch {
+	case strings.HasSuffix(urlValue, "/$ref"):
 		// For $ref URLs, resource_url should be the collection URL without $ref + the ID
 		baseUrl := strings.TrimSuffix(urlValue, "/$ref")
 		resourceUrl = fmt.Sprintf("%s/%s", baseUrl, id)
-	} else if strings.HasSuffix(urlValue, "/"+id) {
+	case strings.HasSuffix(urlValue, "/"+id):
 		resourceUrl = urlValue
-	} else {
+	default:
 		// For regular URLs, resource_url is url + ID
 		resourceUrl = fmt.Sprintf("%s/%s", urlValue, id)
 	}
