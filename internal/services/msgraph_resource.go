@@ -885,7 +885,7 @@ func setResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdenti
 		return
 	}
 	diags.Append(respIdentity.SetAttribute(ctx, path.Root("id"), model.Id.ValueString())...)
-	diags.Append(respIdentity.SetAttribute(ctx, path.Root("url"), strings.Trim(model.Url.ValueString(), "/"))...)
+	diags.Append(respIdentity.SetAttribute(ctx, path.Root("url"), model.Url.ValueString())...)
 }
 
 // expandImportProperties converts slash-separated property paths into a nested
