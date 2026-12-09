@@ -884,8 +884,13 @@ func setResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdenti
 	if respIdentity == nil || model == nil {
 		return
 	}
-	diags.Append(respIdentity.SetAttribute(ctx, path.Root("id"), model.Id.ValueString())...)
-	diags.Append(respIdentity.SetAttribute(ctx, path.Root("url"), model.Url.ValueString())...)
+	identity := MSGraphResourceIdentityModel{
+		Id:               types.StringValue(model.Id.ValueString()),
+		Url:              types.StringValue(strings.Trim(strings.TrimSpace(model.Url.ValueString()), "/")),
+		ApiVersion:       types.StringNull(),
+		ImportProperties: types.ListNull(types.StringType),
+	}
+	diags.Append(respIdentity.Set(ctx, &identity)...)
 }
 
 // expandImportProperties converts slash-separated property paths into a nested
