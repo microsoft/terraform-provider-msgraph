@@ -806,12 +806,15 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 				return
 			}
 			for _, prop := range importProperties {
-				if strings.Trim(strings.TrimSpace(prop), "/") == "" {
-					resp.Diagnostics.AddError(
-						"Invalid Import Properties",
-						"The identity 'import_properties' attribute must not contain empty strings.",
-					)
-					return
+				trimmed := strings.Trim(strings.TrimSpace(prop), "/")
+				for _, part := range strings.Split(trimmed, "/") {
+					if strings.TrimSpace(part) == "" {
+						resp.Diagnostics.AddError(
+							"Invalid Import Properties",
+							fmt.Sprintf("The identity 'import_properties' attribute must not contain empty strings or empty path segments. Got: %q", prop),
+						)
+						return
+					}
 				}
 			}
 		}
@@ -885,22 +888,33 @@ func setResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdenti
 	diags.Append(respIdentity.SetAttribute(ctx, path.Root("url"), strings.Trim(model.Url.ValueString(), "/"))...)
 }
 
+// expandImportProperties converts slash-separated property paths into a nested
+// map with nil leaf values so Read can populate them from Microsoft Graph.
+// When a parent and child path overlap, the parent nil selection is preserved.
 func expandImportProperties(importProperties []string) map[string]interface{} {
 	result := make(map[string]interface{})
 	for _, prop := range importProperties {
 		prop = strings.Trim(strings.TrimSpace(prop), "/")
 		parts := strings.Split(prop, "/")
 		target := result
+		coveredByParent := false
 		for i := 0; i < len(parts)-1; i++ {
 			part := parts[i]
-			next, exists := target[part].(map[string]interface{})
-			if !exists {
+			val, keyExists := target[part]
+			if keyExists && val == nil {
+				coveredByParent = true
+				break
+			}
+			next, isMap := val.(map[string]interface{})
+			if !isMap {
 				next = make(map[string]interface{})
 				target[part] = next
 			}
 			target = next
 		}
-		target[parts[len(parts)-1]] = nil
+		if !coveredByParent {
+			target[parts[len(parts)-1]] = nil
+		}
 	}
 	return result
 }
