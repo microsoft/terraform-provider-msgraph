@@ -780,8 +780,8 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 			return
 		}
 
-		urlValue = strings.Trim(strings.TrimSpace(identity.Url.ValueString()), "/")
-		if urlValue == "" {
+		urlValue = strings.TrimRight(strings.TrimSpace(identity.Url.ValueString()), "/")
+		if strings.Trim(urlValue, "/") == "" {
 			resp.Diagnostics.AddError(
 				"Invalid Import Identity",
 				"The identity 'url' attribute must be a non-empty string.",
