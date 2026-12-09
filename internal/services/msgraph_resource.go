@@ -83,7 +83,7 @@ type MSGraphResourceIdentityModel struct {
 	Id               types.String `tfsdk:"id"`
 	Url              types.String `tfsdk:"url"`
 	ApiVersion       types.String `tfsdk:"api_version"`
-	ImportProperties types.List   `tfsdk:"import_properties"`
+	ImportProperties types.String `tfsdk:"import_properties"`
 }
 
 func (r *MSGraphResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -105,10 +105,9 @@ func (r *MSGraphResource) IdentitySchema(ctx context.Context, req resource.Ident
 				OptionalForImport: true,
 				Description:       "The API version of the Microsoft Graph resource (`v1.0` or `beta`). Defaults to `v1.0`.",
 			},
-			"import_properties": identityschema.ListAttribute{
-				ElementType:       types.StringType,
+			"import_properties": identityschema.StringAttribute{
 				OptionalForImport: true,
-				Description:       "A list of property names or slash-separated paths to import into `body` in state (e.g., `[\"displayName\", \"web/redirectUris\"]`).",
+				Description:       "A JSON-encoded object of properties to import into `body` in state (e.g., `jsonencode({ displayName = null, web = { redirectUris = null } })`). Use `null` to populate values from Microsoft Graph, or provide initial values for write-only properties.",
 			},
 		},
 	}
@@ -725,7 +724,7 @@ func ResourceExistenceFunc(client *clients.MSGraphClient, model *MSGraphResource
 func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	var id, urlValue string
 	apiVersion := "v1.0"
-	var importProperties []string
+	importBody := types.DynamicNull()
 
 	switch {
 	case req.ID != "":
@@ -800,22 +799,22 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 			}
 		}
 
-		if !identity.ImportProperties.IsNull() && !identity.ImportProperties.IsUnknown() {
-			resp.Diagnostics.Append(identity.ImportProperties.ElementsAs(ctx, &importProperties, false)...)
-			if resp.Diagnostics.HasError() {
+		if raw := strings.TrimSpace(identity.ImportProperties.ValueString()); raw != "" {
+			var bodyMap map[string]interface{}
+			if err := json.Unmarshal([]byte(raw), &bodyMap); err != nil {
+				resp.Diagnostics.AddError(
+					"Invalid Import Properties",
+					fmt.Sprintf("The identity 'import_properties' attribute must be a valid JSON object: %s", err.Error()),
+				)
 				return
 			}
-			for _, prop := range importProperties {
-				trimmed := strings.Trim(strings.TrimSpace(prop), "/")
-				for _, part := range strings.Split(trimmed, "/") {
-					if strings.TrimSpace(part) == "" {
-						resp.Diagnostics.AddError(
-							"Invalid Import Properties",
-							fmt.Sprintf("The identity 'import_properties' attribute must not contain empty strings or empty path segments. Got: %q", prop),
-						)
-						return
-					}
+			if len(bodyMap) > 0 {
+				payload, err := dynamic.FromJSONImplied([]byte(raw))
+				if err != nil {
+					resp.Diagnostics.AddError("Failed to build body from import properties", err.Error())
+					return
 				}
+				importBody = payload
 			}
 		}
 	default:
@@ -845,6 +844,7 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 		ResourceUrl:           types.StringValue(resourceUrl),
 		Url:                   types.StringValue(urlValue),
 		ApiVersion:            types.StringValue(apiVersion),
+		Body:                  importBody,
 		IgnoreMissingProperty: types.BoolValue(true),
 		CreateQueryParameters: types.MapNull(types.ListType{ElemType: types.StringType}),
 		UpdateQueryParameters: types.MapNull(types.ListType{ElemType: types.StringType}),
@@ -861,21 +861,6 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 		},
 	}
 
-	if len(importProperties) > 0 {
-		bodyTemplate := expandImportProperties(importProperties)
-		data, err := json.Marshal(bodyTemplate)
-		if err != nil {
-			resp.Diagnostics.AddError("Failed to marshal import properties", err.Error())
-			return
-		}
-		payload, err := dynamic.FromJSONImplied(data)
-		if err != nil {
-			resp.Diagnostics.AddError("Failed to build body from import properties", err.Error())
-			return
-		}
-		model.Body = payload
-	}
-
 	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
 	setResourceIdentity(ctx, resp.Identity, model, &resp.Diagnostics)
 }
@@ -888,40 +873,9 @@ func setResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdenti
 		Id:               types.StringValue(model.Id.ValueString()),
 		Url:              types.StringValue(strings.Trim(strings.TrimSpace(model.Url.ValueString()), "/")),
 		ApiVersion:       types.StringNull(),
-		ImportProperties: types.ListNull(types.StringType),
+		ImportProperties: types.StringNull(),
 	}
 	diags.Append(respIdentity.Set(ctx, &identity)...)
-}
-
-// expandImportProperties converts slash-separated property paths into a nested
-// map with nil leaf values so Read can populate them from Microsoft Graph.
-// When a parent and child path overlap, the parent nil selection is preserved.
-func expandImportProperties(importProperties []string) map[string]interface{} {
-	result := make(map[string]interface{})
-	for _, prop := range importProperties {
-		prop = strings.Trim(strings.TrimSpace(prop), "/")
-		parts := strings.Split(prop, "/")
-		target := result
-		coveredByParent := false
-		for i := 0; i < len(parts)-1; i++ {
-			part := parts[i]
-			val, keyExists := target[part]
-			if keyExists && val == nil {
-				coveredByParent = true
-				break
-			}
-			next, isMap := val.(map[string]interface{})
-			if !isMap {
-				next = make(map[string]interface{})
-				target[part] = next
-			}
-			target = next
-		}
-		if !coveredByParent {
-			target[parts[len(parts)-1]] = nil
-		}
-	}
-	return result
 }
 
 // containsRefID reports whether id is present in referenceIds, comparing

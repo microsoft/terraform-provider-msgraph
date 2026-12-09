@@ -500,9 +500,17 @@ func (r MSGraphTestResource) importIdentityPropertiesPlan() string {
 import {
   to = msgraph_resource.imported
   identity = {
-    url               = "applications"
-    id                = msgraph_resource.source.id
-    import_properties = ["displayName", "web/redirectUris", "web/implicitGrantSettings/enableIdTokenIssuance"]
+    url = "applications"
+    id  = msgraph_resource.source.id
+    import_properties = jsonencode({
+      displayName = null
+      web = {
+        redirectUris = null
+        implicitGrantSettings = {
+          enableIdTokenIssuance = null
+        }
+      }
+    })
   }
 }
 
@@ -578,10 +586,12 @@ func (r MSGraphTestResource) groupMemberImportIdentityWithProperties() string {
 import {
   to = msgraph_resource.imported
   identity = {
-    url               = "groups/${msgraph_resource.group.id}/members/$ref"
-    id                = msgraph_resource.servicePrincipal_application.id
-    api_version       = "beta"
-    import_properties = ["@odata.id"]
+    url         = "groups/${msgraph_resource.group.id}/members/$ref"
+    id          = msgraph_resource.servicePrincipal_application.id
+    api_version = "beta"
+    import_properties = jsonencode({
+      "@odata.id" = null
+    })
   }
 }
 
