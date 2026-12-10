@@ -80,11 +80,11 @@ func (td TestData) ImportStepFor(resourceName string, ignore ...string) resource
 func (td TestData) ImportBlockWithResourceIdentityStep(config string, ignore ...string) resource.TestStep {
 	resourceName := td.ResourceName
 	step := resource.TestStep{
-		Config:             config,
-		ResourceName:       resourceName,
-		ImportState:        true,
-		ImportStateKind:    resource.ImportBlockWithResourceIdentity,
-		ImportStateVerify:  true,
+		Config:            config,
+		ResourceName:      resourceName,
+		ImportState:       true,
+		ImportStateKind:   resource.ImportBlockWithResourceIdentity,
+		ImportStateVerify: true,
 	}
 
 	if len(ignore) > 0 {
