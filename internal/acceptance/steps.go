@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
-	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 )
 
 // RequiresImportErrorStep returns a Test Step which expects a Requires Import
@@ -86,12 +85,6 @@ func (td TestData) ImportBlockWithResourceIdentityStep(config string, ignore ...
 		ImportState:        true,
 		ImportStateKind:    resource.ImportBlockWithResourceIdentity,
 		ImportStateVerify:  true,
-		ExpectNonEmptyPlan: true,
-		ImportPlanChecks: resource.ImportPlanChecks{
-			PreApply: []plancheck.PlanCheck{
-				plancheck.ExpectResourceAction(resourceName, plancheck.ResourceActionUpdate),
-			},
-		},
 	}
 
 	if len(ignore) > 0 {
