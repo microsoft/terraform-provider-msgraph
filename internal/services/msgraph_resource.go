@@ -80,10 +80,10 @@ type MSGraphResourceModel struct {
 }
 
 type MSGraphResourceIdentityModel struct {
-	Id               types.String `tfsdk:"id"`
-	Url              types.String `tfsdk:"url"`
-	ApiVersion       types.String `tfsdk:"api_version"`
-	ImportProperties types.String `tfsdk:"import_properties"`
+	Id         types.String `tfsdk:"id"`
+	Url        types.String `tfsdk:"url"`
+	ApiVersion types.String `tfsdk:"api_version"`
+	Body       types.String `tfsdk:"body"`
 }
 
 func (r *MSGraphResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -105,7 +105,7 @@ func (r *MSGraphResource) IdentitySchema(ctx context.Context, req resource.Ident
 				OptionalForImport: true,
 				Description:       "The API version of the Microsoft Graph resource (`v1.0` or `beta`). Defaults to `v1.0`.",
 			},
-			"import_properties": identityschema.StringAttribute{
+			"body": identityschema.StringAttribute{
 				OptionalForImport: true,
 				Description:       "A JSON-encoded object of properties to import into `body` in state (e.g., `jsonencode({ displayName = null, web = { redirectUris = null } })`). Use `null` to populate values from Microsoft Graph, or provide initial values for write-only properties.",
 			},
@@ -410,7 +410,6 @@ func (r *MSGraphResource) Update(ctx context.Context, req resource.UpdateRequest
 			model.Output = types.DynamicNull()
 		}
 		resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
-		setResourceIdentity(ctx, resp.Identity, model, &resp.Diagnostics)
 		return
 	}
 
@@ -484,7 +483,6 @@ func (r *MSGraphResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	model.Output = types.DynamicValue(buildOutputFromBody(responseBody, model.ResponseExportValues))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
-	setResourceIdentity(ctx, resp.Identity, model, &resp.Diagnostics)
 }
 
 func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -516,7 +514,6 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 		if err != nil {
 			if utils.ResponseErrorWasNotFound(err) {
 				tflog.Info(ctx, fmt.Sprintf("Collection %q not found - removing from state", collectionUrl))
-				setResourceIdentity(ctx, resp.Identity, state, &resp.Diagnostics)
 				resp.State.RemoveResource(ctx)
 				return
 			}
@@ -526,7 +523,6 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 		found := containsRefID(referenceIds, model.Id.ValueString())
 		if !found {
 			tflog.Info(ctx, fmt.Sprintf("Resource %q not found in collection %q - removing from state", model.Id.ValueString(), collectionUrl))
-			setResourceIdentity(ctx, resp.Identity, state, &resp.Diagnostics)
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -572,7 +568,6 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 	if err != nil {
 		if utils.ResponseErrorWasNotFound(err) {
 			tflog.Info(ctx, fmt.Sprintf("Error reading %q - removing from state", model.Id.ValueString()))
-			setResourceIdentity(ctx, resp.Identity, state, &resp.Diagnostics)
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -799,19 +794,19 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 			}
 		}
 
-		if raw := strings.TrimSpace(identity.ImportProperties.ValueString()); raw != "" {
+		if raw := strings.TrimSpace(identity.Body.ValueString()); raw != "" {
 			var bodyMap map[string]interface{}
 			if err := json.Unmarshal([]byte(raw), &bodyMap); err != nil {
 				resp.Diagnostics.AddError(
-					"Invalid Import Properties",
-					fmt.Sprintf("The identity 'import_properties' attribute must be a valid JSON object: %s", err.Error()),
+					"Invalid Import Body",
+					fmt.Sprintf("The identity 'body' attribute must be a valid JSON object: %s", err.Error()),
 				)
 				return
 			}
 			if len(bodyMap) > 0 {
 				payload, err := dynamic.FromJSONImplied([]byte(raw))
 				if err != nil {
-					resp.Diagnostics.AddError("Failed to build body from import properties", err.Error())
+					resp.Diagnostics.AddError("Failed to build body from identity", err.Error())
 					return
 				}
 				importBody = payload
@@ -870,10 +865,10 @@ func setResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdenti
 		return
 	}
 	identity := MSGraphResourceIdentityModel{
-		Id:               types.StringValue(model.Id.ValueString()),
-		Url:              types.StringValue(strings.Trim(strings.TrimSpace(model.Url.ValueString()), "/")),
-		ApiVersion:       types.StringNull(),
-		ImportProperties: types.StringNull(),
+		Id:         types.StringValue(model.Id.ValueString()),
+		Url:        types.StringValue(strings.Trim(strings.TrimSpace(model.Url.ValueString()), "/")),
+		ApiVersion: types.StringNull(),
+		Body:       types.StringNull(),
 	}
 	diags.Append(respIdentity.Set(ctx, &identity)...)
 }

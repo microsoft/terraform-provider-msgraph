@@ -38,25 +38,15 @@ func TestAcc_ResourceBasic(t *testing.T) {
 			),
 		},
 		data.ImportStepWithImportStateIdFunc(r.ImportIdFunc, defaultIgnores()...),
-	})
-}
-
-func TestAcc_ResourceImportIdentityWithProperties(t *testing.T) {
-	data := acceptance.BuildTestData(t, "msgraph_resource", "source")
-
-	r := MSGraphTestResource{}
-
-	data.ResourceTest(t, r, []resource.TestStep{
+		data.ImportBlockWithResourceIdentityStep(r.basic(data), defaultIgnores()...),
 		{
-			Config: r.importIdentityPropertiesSource(),
-			Check: resource.ComposeTestCheckFunc(
-				check.That(data.ResourceName).Exists(r),
-				check.That(data.ResourceName).Key("id").IsUUID(),
-			),
-		},
-		{
-			Config:   r.importIdentityPropertiesPlan(),
+			Config:   r.basicImportIdentityWithBody(data),
 			PlanOnly: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("msgraph_resource.imported", plancheck.ResourceActionNoop),
+				},
+			},
 		},
 	})
 }
@@ -140,6 +130,11 @@ func TestAcc_ResourceGroupMemberImport(t *testing.T) {
 		{
 			Config:   r.groupMemberImportIdentityWithProperties(),
 			PlanOnly: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("msgraph_resource.imported", plancheck.ResourceActionNoop),
+				},
+			},
 		},
 	})
 }
@@ -476,24 +471,7 @@ resource "msgraph_resource" "test" {
 `
 }
 
-func (r MSGraphTestResource) importIdentityPropertiesSource() string {
-	return `
-resource "msgraph_resource" "source" {
-  url = "applications"
-  body = {
-    displayName = "Demo App"
-    web = {
-      redirectUris = ["https://localhost:3000/callback"]
-      implicitGrantSettings = {
-        enableIdTokenIssuance = true
-      }
-    }
-  }
-}
-`
-}
-
-func (r MSGraphTestResource) importIdentityPropertiesPlan() string {
+func (r MSGraphTestResource) basicImportIdentityWithBody(data acceptance.TestData) string {
 	return fmt.Sprintf(`
 %s
 
@@ -501,15 +479,9 @@ import {
   to = msgraph_resource.imported
   identity = {
     url = "applications"
-    id  = msgraph_resource.source.id
-    import_properties = jsonencode({
+    id  = msgraph_resource.test.id
+    body = jsonencode({
       displayName = null
-      web = {
-        redirectUris = null
-        implicitGrantSettings = {
-          enableIdTokenIssuance = null
-        }
-      }
     })
   }
 }
@@ -518,15 +490,9 @@ resource "msgraph_resource" "imported" {
   url = "applications"
   body = {
     displayName = "Demo App"
-    web = {
-      redirectUris = ["https://localhost:3000/callback"]
-      implicitGrantSettings = {
-        enableIdTokenIssuance = true
-      }
-    }
   }
 }
-`, r.importIdentityPropertiesSource())
+`, r.basic(data))
 }
 
 func (r MSGraphTestResource) basicUpdate(data acceptance.TestData) string {
@@ -589,7 +555,7 @@ import {
     url         = "groups/${msgraph_resource.group.id}/members/$ref"
     id          = msgraph_resource.servicePrincipal_application.id
     api_version = "beta"
-    import_properties = jsonencode({
+    body = jsonencode({
       "@odata.id" = null
     })
   }

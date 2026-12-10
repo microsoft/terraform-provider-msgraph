@@ -149,7 +149,7 @@ Optional:
      url               = "servicePrincipals"
      id                = "00000000-0000-0000-0000-000000000000"
      api_version       = "v1.0" # optional, defaults to "v1.0"
-     import_properties = jsonencode({
+     body = jsonencode({
        displayName = null
        tags        = null
      }) # optional, JSON-encoded object of properties to import into body
