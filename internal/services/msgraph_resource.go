@@ -555,6 +555,7 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 				return
 			}
 			state.Body = payload
+			resp.Diagnostics.Append(resp.Private.SetKey(ctx, FlagMoveState, []byte("false"))...)
 		}
 
 		state.Output = types.DynamicNull()
