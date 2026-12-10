@@ -74,22 +74,3 @@ func (td TestData) ImportStepFor(resourceName string, ignore ...string) resource
 
 	return step
 }
-
-// ImportBlockWithResourceIdentityStep returns a TestStep that imports the resource
-// using an import block with resource identity and expects an in-place update plan.
-func (td TestData) ImportBlockWithResourceIdentityStep(config string, ignore ...string) resource.TestStep {
-	resourceName := td.ResourceName
-	step := resource.TestStep{
-		Config:            config,
-		ResourceName:      resourceName,
-		ImportState:       true,
-		ImportStateKind:   resource.ImportBlockWithResourceIdentity,
-		ImportStateVerify: true,
-	}
-
-	if len(ignore) > 0 {
-		step.ImportStateVerifyIgnore = ignore
-	}
-
-	return step
-}

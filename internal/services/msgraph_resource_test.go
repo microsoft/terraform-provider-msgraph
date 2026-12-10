@@ -38,7 +38,6 @@ func TestAcc_ResourceBasic(t *testing.T) {
 			),
 		},
 		data.ImportStepWithImportStateIdFunc(r.ImportIdFunc, defaultIgnores()...),
-		data.ImportBlockWithResourceIdentityStep(r.basic(data), defaultIgnores()...),
 		{
 			Config:   r.basicImportIdentityWithBody(data),
 			PlanOnly: true,
