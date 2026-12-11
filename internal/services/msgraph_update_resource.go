@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -31,6 +35,8 @@ var (
 	_ resource.Resource                     = &MSGraphUpdateResource{}
 	_ resource.ResourceWithConfigValidators = &MSGraphUpdateResource{}
 	_ resource.ResourceWithModifyPlan       = &MSGraphUpdateResource{}
+	_ resource.ResourceWithImportState      = &MSGraphUpdateResource{}
+	_ resource.ResourceWithIdentity         = &MSGraphUpdateResource{}
 )
 
 func NewMSGraphUpdateResource() resource.Resource {
@@ -62,8 +68,33 @@ type MSGraphUpdateResourceModel struct {
 	Timeouts              timeouts.Value    `tfsdk:"timeouts"`
 }
 
+type MSGraphUpdateResourceIdentityModel struct {
+	Url        types.String `tfsdk:"url"`
+	ApiVersion types.String `tfsdk:"api_version"`
+	Body       types.String `tfsdk:"body"`
+}
+
 func (r *MSGraphUpdateResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_update_resource"
+}
+
+func (r *MSGraphUpdateResource) IdentitySchema(ctx context.Context, req resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"url": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       "The item URL of the Microsoft Graph resource (e.g., `applications/{id}`).",
+			},
+			"api_version": identityschema.StringAttribute{
+				OptionalForImport: true,
+				Description:       "The API version of the Microsoft Graph resource (`v1.0` or `beta`). Defaults to `v1.0`.",
+			},
+			"body": identityschema.StringAttribute{
+				OptionalForImport: true,
+				Description:       "A JSON-encoded object of properties to import into `body` in state (e.g., `jsonencode({ displayName = null })`). Use `null` to populate values from Microsoft Graph, or provide initial values for write-only properties.",
+			},
+		},
+	}
 }
 
 func (r *MSGraphUpdateResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -175,7 +206,7 @@ func (r *MSGraphUpdateResource) ModifyPlan(ctx context.Context, request resource
 	}
 }
 
-func (r *MSGraphUpdateResource) CreateUpdate(ctx context.Context, plan tfsdk.Plan, state *tfsdk.State, diagnostics *diag.Diagnostics, isCreate bool) {
+func (r *MSGraphUpdateResource) CreateUpdate(ctx context.Context, plan tfsdk.Plan, state *tfsdk.State, respIdentity *tfsdk.ResourceIdentity, diagnostics *diag.Diagnostics, isCreate bool) {
 	var model MSGraphUpdateResourceModel
 	var stateModel *MSGraphUpdateResourceModel
 	diagnostics.Append(plan.Get(ctx, &model)...)
@@ -254,14 +285,15 @@ func (r *MSGraphUpdateResource) CreateUpdate(ctx context.Context, plan tfsdk.Pla
 	model.Output = types.DynamicValue(buildOutputFromBody(responseBody, model.ResponseExportValues))
 	model.Id = types.StringValue(utils.LastSegment(model.Url.ValueString()))
 	diagnostics.Append(state.Set(ctx, &model)...)
+	setUpdateResourceIdentity(ctx, respIdentity, &model, diagnostics)
 }
 
 func (r *MSGraphUpdateResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
-	r.CreateUpdate(ctx, request.Plan, &response.State, &response.Diagnostics, true)
+	r.CreateUpdate(ctx, request.Plan, &response.State, response.Identity, &response.Diagnostics, true)
 }
 
 func (r *MSGraphUpdateResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	r.CreateUpdate(ctx, req.Plan, &resp.State, &resp.Diagnostics, false)
+	r.CreateUpdate(ctx, req.Plan, &resp.State, resp.Identity, &resp.Diagnostics, false)
 }
 
 func (r *MSGraphUpdateResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -330,7 +362,129 @@ func (r *MSGraphUpdateResource) Read(ctx context.Context, req resource.ReadReque
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	setUpdateResourceIdentity(ctx, resp.Identity, state, &resp.Diagnostics)
 }
 
 func (r *MSGraphUpdateResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+}
+
+func (r *MSGraphUpdateResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	var urlValue string
+	apiVersion := "v1.0"
+	importBody := types.DynamicNull()
+
+	switch {
+	case req.ID != "":
+		parsedUrl, err := url.Parse(req.ID)
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to parse URL", err.Error())
+			return
+		}
+
+		urlValue = strings.Trim(strings.TrimSpace(parsedUrl.Path), "/")
+		if urlValue == "" {
+			resp.Diagnostics.AddError(
+				"Invalid Import ID",
+				fmt.Sprintf("The import ID must be a non-empty item URL (e.g., 'applications/{id}'). Got: %s", req.ID),
+			)
+			return
+		}
+
+		if v := parsedUrl.Query().Get("api-version"); v != "" {
+			apiVersion = v
+			if apiVersion != "v1.0" && apiVersion != "beta" {
+				resp.Diagnostics.AddError(
+					"Invalid API Version",
+					fmt.Sprintf("The 'api-version' query parameter must be 'v1.0' or 'beta'. Got: %s", apiVersion),
+				)
+				return
+			}
+		}
+	case req.Identity != nil:
+		var identity MSGraphUpdateResourceIdentityModel
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		urlValue = strings.Trim(strings.TrimSpace(identity.Url.ValueString()), "/")
+		if urlValue == "" {
+			resp.Diagnostics.AddError(
+				"Invalid Import Identity",
+				"The identity 'url' attribute must be a non-empty string.",
+			)
+			return
+		}
+
+		if v := strings.TrimSpace(identity.ApiVersion.ValueString()); v != "" {
+			apiVersion = v
+			if apiVersion != "v1.0" && apiVersion != "beta" {
+				resp.Diagnostics.AddError(
+					"Invalid API Version",
+					fmt.Sprintf("The identity 'api_version' must be 'v1.0' or 'beta'. Got: %s", apiVersion),
+				)
+				return
+			}
+		}
+
+		if raw := strings.TrimSpace(identity.Body.ValueString()); raw != "" {
+			var bodyMap map[string]interface{}
+			if err := json.Unmarshal([]byte(raw), &bodyMap); err != nil {
+				resp.Diagnostics.AddError(
+					"Invalid Import Body",
+					fmt.Sprintf("The identity 'body' attribute must be a valid JSON object: %s", err.Error()),
+				)
+				return
+			}
+			if len(bodyMap) > 0 {
+				payload, err := dynamic.FromJSONImplied([]byte(raw))
+				if err != nil {
+					resp.Diagnostics.AddError("Failed to build body from identity", err.Error())
+					return
+				}
+				importBody = payload
+			}
+		}
+	default:
+		resp.Diagnostics.AddError(
+			"Missing Import Identifier or Identity",
+			"Either an import ID or a resource identity must be provided.",
+		)
+		return
+	}
+
+	model := &MSGraphUpdateResourceModel{
+		Id:                    types.StringValue(utils.LastSegment(urlValue)),
+		Url:                   types.StringValue(urlValue),
+		ApiVersion:            types.StringValue(apiVersion),
+		UpdateMethod:          types.StringNull(),
+		Body:                  importBody,
+		IgnoreMissingProperty: types.BoolValue(true),
+		UpdateQueryParameters: types.MapNull(types.ListType{ElemType: types.StringType}),
+		ReadQueryParameters:   types.MapNull(types.ListType{ElemType: types.StringType}),
+		Retry:                 retry.NewValueNull(),
+		Timeouts: timeouts.Value{
+			Object: types.ObjectNull(map[string]attr.Type{
+				"create": types.StringType,
+				"update": types.StringType,
+				"read":   types.StringType,
+				"delete": types.StringType,
+			}),
+		},
+	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
+	setUpdateResourceIdentity(ctx, resp.Identity, model, &resp.Diagnostics)
+}
+
+func setUpdateResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdentity, model *MSGraphUpdateResourceModel, diags *diag.Diagnostics) {
+	if respIdentity == nil || model == nil {
+		return
+	}
+	identity := MSGraphUpdateResourceIdentityModel{
+		Url:        types.StringValue(strings.Trim(strings.TrimSpace(model.Url.ValueString()), "/")),
+		ApiVersion: types.StringNull(),
+		Body:       types.StringNull(),
+	}
+	diags.Append(respIdentity.Set(ctx, &identity)...)
 }

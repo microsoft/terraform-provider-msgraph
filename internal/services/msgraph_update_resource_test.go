@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/microsoft/terraform-provider-msgraph/internal/acceptance"
 	"github.com/microsoft/terraform-provider-msgraph/internal/acceptance/check"
@@ -28,6 +29,16 @@ func TestAcc_UpdateResourceBasic(t *testing.T) {
 				check.That(data.ResourceName).Exists(r),
 				check.That(data.ResourceName).Key("id").IsUUID(),
 			),
+		},
+		data.ImportStepWithImportStateIdFunc(r.ImportIdFunc, defaultIgnores()...),
+		{
+			Config:   r.importIdentityWithBody(r.basic("Demo App Updated"), "Demo App Updated", "v1.0"),
+			PlanOnly: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("msgraph_update_resource.imported", plancheck.ResourceActionNoop),
+				},
+			},
 		},
 	})
 }
@@ -148,6 +159,31 @@ func TestAcc_UpdateResourceWithPutUpdateMethod(t *testing.T) {
 	})
 }
 
+func TestAcc_UpdateResourceImportWithBetaApiVersion(t *testing.T) {
+	data := acceptance.BuildTestData(t, "msgraph_update_resource", "test")
+
+	r := MSGraphTestUpdateResource{}
+
+	data.ResourceTest(t, r, []resource.TestStep{
+		{
+			Config: r.basicBetaApiVersion("Demo App Updated"),
+			Check: resource.ComposeTestCheckFunc(
+				check.That(data.ResourceName).Exists(r),
+			),
+		},
+		data.ImportStepWithImportStateIdFunc(r.ImportIdFunc, defaultIgnores()...),
+		{
+			Config:   r.importIdentityWithBody(r.basicBetaApiVersion("Demo App Updated"), "Demo App Updated", "beta"),
+			PlanOnly: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("msgraph_update_resource.imported", plancheck.ResourceActionNoop),
+				},
+			},
+		},
+	})
+}
+
 func (r MSGraphTestUpdateResource) Exists(ctx context.Context, client *clients.Client, state *terraform.InstanceState) (*bool, error) {
 	apiVersion := state.Attributes["api_version"]
 	url := state.Attributes["url"]
@@ -162,6 +198,14 @@ func (r MSGraphTestUpdateResource) Exists(ctx context.Context, client *clients.C
 		return &b, nil
 	}
 	return nil, fmt.Errorf("checking for presence of existing %s(api_version=%s) resource: %w", state.ID, apiVersion, err)
+}
+
+func (r MSGraphTestUpdateResource) ImportIdFunc(tfState *terraform.State) (string, error) {
+	state := tfState.RootModule().Resources["msgraph_update_resource.test"].Primary
+	if apiVersion := state.Attributes["api_version"]; apiVersion != "" && apiVersion != "v1.0" {
+		return fmt.Sprintf("%s?api-version=%s", state.Attributes["url"], apiVersion), nil
+	}
+	return state.Attributes["url"], nil
 }
 
 func (r MSGraphTestUpdateResource) basic(displayName string) string {
@@ -184,6 +228,45 @@ resource "msgraph_update_resource" "test" {
   }
 }
 `, displayName)
+}
+
+func (r MSGraphTestUpdateResource) basicBetaApiVersion(displayName string) string {
+	return fmt.Sprintf(`
+%s
+
+resource "msgraph_update_resource" "test" {
+  url         = "applications/${msgraph_resource.application.id}"
+  api_version = "beta"
+  body = {
+    displayName = "%s"
+  }
+}
+`, MSGraphTestUpdateResource{}.applicationOnly(), displayName)
+}
+
+func (r MSGraphTestUpdateResource) importIdentityWithBody(baseConfig, displayName, apiVersion string) string {
+	return fmt.Sprintf(`
+%[1]s
+
+import {
+  to = msgraph_update_resource.imported
+  identity = {
+    url         = "applications/${msgraph_resource.application.id}"
+    api_version = "%[2]s"
+    body = jsonencode({
+      displayName = null
+    })
+  }
+}
+
+resource "msgraph_update_resource" "imported" {
+  url         = "applications/${msgraph_resource.application.id}"
+  api_version = "%[2]s"
+  body = {
+    displayName = "%[3]s"
+  }
+}
+`, baseConfig, apiVersion, displayName)
 }
 
 func (r MSGraphTestUpdateResource) withUpdateTimeout(displayName string) string {

@@ -125,4 +125,24 @@ Optional:
 - `read` (String) A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as "30s" or "2h45m". Valid time units are "s" (seconds), "m" (minutes), "h" (hours). Read operations occur during any refresh or planning operation when refresh is enabled.
 - `update` (String) A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as "30s" or "2h45m". Valid time units are "s" (seconds), "m" (minutes), "h" (hours).
 
+## Import
 
+ ```shell
+ # MSGraph update resource can be imported using the resource item URL, e.g.
+ terraform import msgraph_update_resource.application_update applications/00000000-0000-0000-0000-000000000000
+ 
+ # For resources that use the beta API, append ?api-version=beta to the import ID:
+ terraform import msgraph_update_resource.application_update 'applications/00000000-0000-0000-0000-000000000000?api-version=beta'
+ 
+ # In Terraform 1.12+, MSGraph update resource can also be imported using an import block with identity:
+ import {
+   to = msgraph_update_resource.application_update
+   identity = {
+     url         = "applications/00000000-0000-0000-0000-000000000000"
+     api_version = "v1.0" # optional, defaults to "v1.0"
+     body = jsonencode({
+       displayName = null
+     }) # optional, JSON-encoded object of properties to import into body
+   }
+ }
+ ```
