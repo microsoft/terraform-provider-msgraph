@@ -38,6 +38,15 @@ func TestAcc_ResourceBasic(t *testing.T) {
 			),
 		},
 		data.ImportStepWithImportStateIdFunc(r.ImportIdFunc, defaultIgnores()...),
+		{
+			Config:   r.basicImportIdentityWithBody(data),
+			PlanOnly: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("msgraph_resource.imported", plancheck.ResourceActionNoop),
+				},
+			},
+		},
 	})
 }
 
@@ -114,6 +123,15 @@ func TestAcc_ResourceGroupMemberImport(t *testing.T) {
 			ImportPlanChecks: resource.ImportPlanChecks{
 				PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction(data.ResourceName, plancheck.ResourceActionUpdate),
+				},
+			},
+		},
+		{
+			Config:   r.groupMemberImportIdentityWithProperties(),
+			PlanOnly: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("msgraph_resource.imported", plancheck.ResourceActionNoop),
 				},
 			},
 		},
@@ -452,6 +470,30 @@ resource "msgraph_resource" "test" {
 `
 }
 
+func (r MSGraphTestResource) basicImportIdentityWithBody(data acceptance.TestData) string {
+	return fmt.Sprintf(`
+%s
+
+import {
+  to = msgraph_resource.imported
+  identity = {
+    url = "applications"
+    id  = msgraph_resource.test.id
+    body = jsonencode({
+      displayName = null
+    })
+  }
+}
+
+resource "msgraph_resource" "imported" {
+  url = "applications"
+  body = {
+    displayName = "Demo App"
+  }
+}
+`, r.basic(data))
+}
+
 func (r MSGraphTestResource) basicUpdate(data acceptance.TestData) string {
 	return `
 resource "msgraph_resource" "test" {
@@ -500,6 +542,32 @@ resource "msgraph_resource" "test" {
   }
 }
 `
+}
+
+func (r MSGraphTestResource) groupMemberImportIdentityWithProperties() string {
+	return fmt.Sprintf(`
+%s
+
+import {
+  to = msgraph_resource.imported
+  identity = {
+    url         = "groups/${msgraph_resource.group.id}/members/$ref"
+    id          = msgraph_resource.servicePrincipal_application.id
+    api_version = "beta"
+    body = jsonencode({
+      "@odata.id" = null
+    })
+  }
+}
+
+resource "msgraph_resource" "imported" {
+  url         = "groups/${msgraph_resource.group.id}/members/$ref"
+  api_version = "beta"
+  body = {
+    "@odata.id" = "https://graph.microsoft.com/beta/directoryObjects/${msgraph_resource.servicePrincipal_application.id}"
+  }
+}
+`, r.groupMember())
 }
 
 func (r MSGraphTestResource) groupOwnerBind(displayName string) string {

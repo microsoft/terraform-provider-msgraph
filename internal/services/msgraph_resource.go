@@ -13,14 +13,17 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-timeouts/resource/timeouts"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/microsoft/terraform-provider-msgraph/internal/clients"
@@ -37,6 +40,7 @@ const FlagMoveState = "move_state"
 var (
 	_ resource.Resource                     = &MSGraphResource{}
 	_ resource.ResourceWithImportState      = &MSGraphResource{}
+	_ resource.ResourceWithIdentity         = &MSGraphResource{}
 	_ resource.ResourceWithConfigValidators = &MSGraphResource{}
 	_ resource.ResourceWithModifyPlan       = &MSGraphResource{}
 	_ resource.ResourceWithMoveState        = &MSGraphResource{}
@@ -75,8 +79,38 @@ type MSGraphResourceModel struct {
 	CreateMethod          types.String      `tfsdk:"create_method"`
 }
 
+type MSGraphResourceIdentityModel struct {
+	Id         types.String `tfsdk:"id"`
+	Url        types.String `tfsdk:"url"`
+	ApiVersion types.String `tfsdk:"api_version"`
+	Body       types.String `tfsdk:"body"`
+}
+
 func (r *MSGraphResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_resource"
+}
+
+func (r *MSGraphResource) IdentitySchema(ctx context.Context, req resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"id": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       "The ID of the Microsoft Graph resource.",
+			},
+			"url": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       "The URL of the Microsoft Graph resource (e.g., `applications` or `groups/{group-id}/members/$ref`).",
+			},
+			"api_version": identityschema.StringAttribute{
+				OptionalForImport: true,
+				Description:       "The API version of the Microsoft Graph resource (`v1.0` or `beta`). Defaults to `v1.0`.",
+			},
+			"body": identityschema.StringAttribute{
+				OptionalForImport: true,
+				Description:       "A JSON-encoded object of properties to import into `body` in state (e.g., `jsonencode({ displayName = null, web = { redirectUris = null } })`). Use `null` to populate values from Microsoft Graph, or provide initial values for write-only properties.",
+			},
+		},
+	}
 }
 
 func (r *MSGraphResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -358,6 +392,7 @@ func (r *MSGraphResource) Create(ctx context.Context, req resource.CreateRequest
 	model.Output = types.DynamicValue(buildOutputFromBody(responseBody, model.ResponseExportValues))
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setResourceIdentity(ctx, resp.Identity, model, &resp.Diagnostics)
 }
 
 func (r *MSGraphResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -492,11 +527,24 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 			return
 		}
 
+		var bodyToSet map[string]interface{}
 		if v, _ := req.Private.GetKey(ctx, FlagMoveState); v != nil && string(v) == "true" {
-			body := map[string]string{
+			bodyToSet = map[string]interface{}{
 				"@odata.id": fmt.Sprintf("%s/%s/directoryObjects/%s", r.client.GraphBaseUrl(), model.ApiVersion.ValueString(), model.Id.ValueString()),
 			}
-			data, err := json.Marshal(body)
+			resp.Diagnostics.Append(resp.Private.SetKey(ctx, FlagMoveState, []byte("false"))...)
+		} else if !model.Body.IsNull() {
+			requestBody := make(map[string]interface{})
+			if err := unmarshalBody(model.Body, &requestBody); err == nil {
+				if val, ok := requestBody["@odata.id"]; ok && val == nil {
+					requestBody["@odata.id"] = fmt.Sprintf("%s/%s/directoryObjects/%s", r.client.GraphBaseUrl(), model.ApiVersion.ValueString(), model.Id.ValueString())
+					bodyToSet = requestBody
+				}
+			}
+		}
+
+		if bodyToSet != nil {
+			data, err := json.Marshal(bodyToSet)
 			if err != nil {
 				resp.Diagnostics.AddError("Invalid body", err.Error())
 				return
@@ -512,6 +560,7 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 
 		state.Output = types.DynamicNull()
 		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+		setResourceIdentity(ctx, resp.Identity, state, &resp.Diagnostics)
 		return
 	}
 
@@ -572,6 +621,7 @@ func (r *MSGraphResource) Read(ctx context.Context, req resource.ReadRequest, re
 		state.Body = payload
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	setResourceIdentity(ctx, resp.Identity, state, &resp.Diagnostics)
 }
 
 func (r *MSGraphResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -669,51 +719,118 @@ func ResourceExistenceFunc(client *clients.MSGraphClient, model *MSGraphResource
 
 func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	var id, urlValue string
-	parsedUrl, err := url.Parse(req.ID)
-	if err != nil {
-		resp.Diagnostics.AddError("Failed to parse URL", err.Error())
-		return
-	}
-
 	apiVersion := "v1.0"
-	if parsedUrl.Query().Get("api-version") != "" {
-		apiVersion = parsedUrl.Query().Get("api-version")
-	}
+	importBody := types.DynamicNull()
 
-	if strings.HasSuffix(parsedUrl.Path, "/$ref") {
-		reqIdWithoutRef := strings.TrimSuffix(parsedUrl.Path, "/$ref")
-		lastIndex := strings.LastIndex(reqIdWithoutRef, "/")
-		if lastIndex == -1 {
+	switch {
+	case req.ID != "":
+		parsedUrl, err := url.Parse(req.ID)
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to parse URL", err.Error())
+			return
+		}
+		if parsedUrl.Query().Get("api-version") != "" {
+			apiVersion = parsedUrl.Query().Get("api-version")
+		}
+
+		if strings.HasSuffix(parsedUrl.Path, "/$ref") {
+			reqIdWithoutRef := strings.TrimSuffix(parsedUrl.Path, "/$ref")
+			lastIndex := strings.LastIndex(reqIdWithoutRef, "/")
+			if lastIndex == -1 {
+				resp.Diagnostics.AddError(
+					"Invalid Import ID",
+					fmt.Sprintf("The import ID must be in the format 'url/id' or 'url/id/$ref'. For example: 'identity/conditionalAccess/policies/{policy-id}'. Got: %s", req.ID),
+				)
+				return
+			}
+			id = reqIdWithoutRef[lastIndex+1:]
+			urlValue = reqIdWithoutRef[0:lastIndex]
+			urlValue = strings.TrimPrefix(urlValue, "/")
+			urlValue = fmt.Sprintf("%s/$ref", urlValue)
+		} else {
+			lastIndex := strings.LastIndex(parsedUrl.Path, "/")
+			if lastIndex == -1 {
+				resp.Diagnostics.AddError(
+					"Invalid Import ID",
+					fmt.Sprintf("The import ID must be in the format 'url/id'. For example: 'identity/conditionalAccess/policies/{policy-id}'. Got: %s", req.ID),
+				)
+				return
+			}
+			id = parsedUrl.Path[lastIndex+1:]
+			urlValue = strings.TrimPrefix(parsedUrl.Path[0:lastIndex], "/")
+		}
+	case req.Identity != nil:
+		var identity MSGraphResourceIdentityModel
+		resp.Diagnostics.Append(req.Identity.Get(ctx, &identity)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		id = strings.TrimSpace(identity.Id.ValueString())
+		if id == "" {
 			resp.Diagnostics.AddError(
-				"Invalid Import ID",
-				fmt.Sprintf("The import ID must be in the format 'url/id' or 'url/id/$ref'. For example: 'identity/conditionalAccess/policies/{policy-id}'. Got: %s", req.ID),
+				"Invalid Import Identity",
+				"The identity 'id' attribute must be a non-empty string.",
 			)
 			return
 		}
-		id = reqIdWithoutRef[lastIndex+1:]
-		urlValue = reqIdWithoutRef[0:lastIndex]
-		urlValue = strings.TrimPrefix(urlValue, "/")
-		urlValue = fmt.Sprintf("%s/$ref", urlValue)
-	} else {
-		lastIndex := strings.LastIndex(parsedUrl.Path, "/")
-		if lastIndex == -1 {
+
+		urlValue = strings.TrimRight(strings.TrimSpace(identity.Url.ValueString()), "/")
+		if strings.Trim(urlValue, "/") == "" {
 			resp.Diagnostics.AddError(
-				"Invalid Import ID",
-				fmt.Sprintf("The import ID must be in the format 'url/id'. For example: 'identity/conditionalAccess/policies/{policy-id}'. Got: %s", req.ID),
+				"Invalid Import Identity",
+				"The identity 'url' attribute must be a non-empty string.",
 			)
 			return
 		}
-		id = parsedUrl.Path[lastIndex+1:]
-		urlValue = strings.TrimPrefix(parsedUrl.Path[0:lastIndex], "/")
+
+		if v := identity.ApiVersion.ValueString(); v != "" {
+			apiVersion = v
+			if apiVersion != "v1.0" && apiVersion != "beta" {
+				resp.Diagnostics.AddError(
+					"Invalid API Version",
+					fmt.Sprintf("The identity 'api_version' must be 'v1.0' or 'beta'. Got: %s", apiVersion),
+				)
+				return
+			}
+		}
+
+		if raw := strings.TrimSpace(identity.Body.ValueString()); raw != "" {
+			var bodyMap map[string]interface{}
+			if err := json.Unmarshal([]byte(raw), &bodyMap); err != nil {
+				resp.Diagnostics.AddError(
+					"Invalid Import Body",
+					fmt.Sprintf("The identity 'body' attribute must be a valid JSON object: %s", err.Error()),
+				)
+				return
+			}
+			if len(bodyMap) > 0 {
+				payload, err := dynamic.FromJSONImplied([]byte(raw))
+				if err != nil {
+					resp.Diagnostics.AddError("Failed to build body from identity", err.Error())
+					return
+				}
+				importBody = payload
+			}
+		}
+	default:
+		resp.Diagnostics.AddError(
+			"Missing Import Identifier or Identity",
+			"Either an import ID or a resource identity must be provided.",
+		)
+		return
 	}
 
 	// Construct the resource_url based on the URL pattern
 	var resourceUrl string
-	if strings.HasSuffix(urlValue, "/$ref") {
+	switch {
+	case strings.HasSuffix(urlValue, "/$ref"):
 		// For $ref URLs, resource_url should be the collection URL without $ref + the ID
 		baseUrl := strings.TrimSuffix(urlValue, "/$ref")
 		resourceUrl = fmt.Sprintf("%s/%s", baseUrl, id)
-	} else {
+	case strings.HasSuffix(urlValue, "/"+id):
+		resourceUrl = urlValue
+	default:
 		// For regular URLs, resource_url is url + ID
 		resourceUrl = fmt.Sprintf("%s/%s", urlValue, id)
 	}
@@ -723,6 +840,7 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 		ResourceUrl:           types.StringValue(resourceUrl),
 		Url:                   types.StringValue(urlValue),
 		ApiVersion:            types.StringValue(apiVersion),
+		Body:                  importBody,
 		IgnoreMissingProperty: types.BoolValue(true),
 		CreateQueryParameters: types.MapNull(types.ListType{ElemType: types.StringType}),
 		UpdateQueryParameters: types.MapNull(types.ListType{ElemType: types.StringType}),
@@ -740,6 +858,20 @@ func (r *MSGraphResource) ImportState(ctx context.Context, req resource.ImportSt
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
+	setResourceIdentity(ctx, resp.Identity, model, &resp.Diagnostics)
+}
+
+func setResourceIdentity(ctx context.Context, respIdentity *tfsdk.ResourceIdentity, model *MSGraphResourceModel, diags *diag.Diagnostics) {
+	if respIdentity == nil || model == nil {
+		return
+	}
+	identity := MSGraphResourceIdentityModel{
+		Id:         types.StringValue(model.Id.ValueString()),
+		Url:        types.StringValue(strings.Trim(strings.TrimSpace(model.Url.ValueString()), "/")),
+		ApiVersion: types.StringNull(),
+		Body:       types.StringNull(),
+	}
+	diags.Append(respIdentity.Set(ctx, &identity)...)
 }
 
 // containsRefID reports whether id is present in referenceIds, comparing
@@ -921,6 +1053,7 @@ func (r *MSGraphResource) MoveState(ctx context.Context) []resource.StateMover {
 
 				response.Diagnostics.Append(response.TargetPrivate.SetKey(ctx, FlagMoveState, []byte("true"))...)
 				response.Diagnostics.Append(response.TargetState.Set(ctx, &state)...)
+				setResourceIdentity(ctx, response.TargetIdentity, &state, &response.Diagnostics)
 			},
 		},
 	}
