@@ -466,7 +466,7 @@ resource "msgraph_resource" "access_package_assignment_policy" {
             {
               "@odata.type" = "#microsoft.graph.groupMembers"
               groupId       = msgraph_resource.group_example.id
-              description   = "group-name"
+              description   = "group-name-%[1]s"
             }
           ]
         }
