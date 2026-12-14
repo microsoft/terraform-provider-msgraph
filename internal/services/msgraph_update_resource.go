@@ -293,7 +293,7 @@ func (r *MSGraphUpdateResource) Create(ctx context.Context, request resource.Cre
 }
 
 func (r *MSGraphUpdateResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	r.CreateUpdate(ctx, req.Plan, &resp.State, resp.Identity, &resp.Diagnostics, false)
+	r.CreateUpdate(ctx, req.Plan, &resp.State, nil, &resp.Diagnostics, false)
 }
 
 func (r *MSGraphUpdateResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
