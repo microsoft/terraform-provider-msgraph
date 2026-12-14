@@ -145,13 +145,13 @@ func TestAcc_UpdateResourceWithPutUpdateMethod(t *testing.T) {
 
 	data.ResourceTest(t, r, []resource.TestStep{
 		{
-			Config: r.updateMethod("Example Policy"),
+			Config: r.updateMethod(data, "Example Policy"),
 			Check: resource.ComposeTestCheckFunc(
 				check.That(data.ResourceName).Exists(r),
 			),
 		},
 		{
-			Config: r.updateMethod("Updated Example Policy"),
+			Config: r.updateMethod(data, "Updated Example Policy"),
 			Check: resource.ComposeTestCheckFunc(
 				check.That(data.ResourceName).Exists(r),
 			),
@@ -412,14 +412,14 @@ resource "msgraph_update_resource" "test" {
 `, r.groupWithOwnerBase(), displayName)
 }
 
-func (r MSGraphTestUpdateResource) updateMethod(displayName string) string {
+func (r MSGraphTestUpdateResource) updateMethod(data acceptance.TestData, displayName string) string {
 	return fmt.Sprintf(`
 resource "msgraph_resource" "group_example" {
   url = "groups"
   body = {
-    displayName     = "group-name"
+    displayName     = "group-name-%[1]s"
     mailEnabled     = false
-    mailNickname    = "group-name"
+    mailNickname    = "group-name-%[1]s"
     securityEnabled = true
   }
 }
@@ -427,7 +427,7 @@ resource "msgraph_resource" "group_example" {
 resource "msgraph_resource" "catalog_example" {
   url = "identityGovernance/entitlementManagement/catalogs"
   body = {
-    displayName = "example-catalog"
+    displayName = "example-catalog-%[1]s"
     description = "Example catalog"
   }
 }
@@ -437,7 +437,7 @@ resource "msgraph_resource" "access_package_example" {
   api_version = "beta"
   body = {
     catalogId   = msgraph_resource.catalog_example.id
-    displayName = "access-package"
+    displayName = "access-package-%[1]s"
     description = "Access Package"
   }
 }
@@ -511,9 +511,9 @@ resource "msgraph_update_resource" "test" {
   api_version   = "beta"
   update_method = "PUT"
   body = {
-    displayName = "%[1]s"
-    description = "My assignment %[1]s"
+    displayName = "%[2]s"
+    description = "My assignment %[2]s"
   }
 }
-`, displayName)
+`, data.RandomString, displayName)
 }
