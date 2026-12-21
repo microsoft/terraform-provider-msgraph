@@ -2,7 +2,7 @@
 
 <!-- AI use guideline -->
 
-<!-- We welcome AI use, but all ownership and responsibilities remain with humans. All AI-generated code and decision 
+<!-- We welcome AI use, but all ownership and responsibilities remain with humans. All AI-generated code and decisions 
 should be human-reviewed before submitting a PR. -->
 
 ## Summary
