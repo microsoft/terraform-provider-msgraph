@@ -1,4 +1,4 @@
 # MsGraph Contribution Guidelines
 
-- [Design Principles](design-principles.md)
-- [Test Coverage](test-coverage.md)
+- [Design Principles](design_principle.md)
+- [Test Coverage](test_coverage.md)
