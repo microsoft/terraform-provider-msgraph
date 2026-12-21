@@ -4,7 +4,7 @@ This file provides guidance to AI Agents working in this repository with basic c
 
 ## Contributing
 
-When contributing, follow the [developer guide](README.md#developing-the-provider) and the guidelines in:
+When contributing, follow the guidelines in:
 
 - [Design Principles](contributing/design_principle.md)
 - [Test Coverage](contributing/test_coverage.md)
