@@ -398,7 +398,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/groups/${azuread_group.test.object_id}/members/$ref"
+  url = "groups/${azuread_group.test.object_id}/members/$ref"
   body = {
     "@odata.id" = "https://graph.microsoft.com/v1.0/directoryObjects/${azuread_user.test.object_id}"
   }
@@ -430,7 +430,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/applications"
+  url = "applications"
   body = {
     displayName = "acctest%[1]s"
   }
@@ -468,7 +468,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/groups"
+  url = "groups"
   body = {
     displayName     = "acctest%[1]s"
     mailEnabled     = false
@@ -511,7 +511,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/servicePrincipals"
+  url = "servicePrincipals"
   body = {
     appId = azuread_application.test.client_id
   }
@@ -571,7 +571,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/users"
+  url = "users"
   body = {
     userPrincipalName = "acctest%[1]s@${local.domain}"
     displayName       = "acctest%[1]s"
@@ -613,7 +613,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/directory/administrativeUnits"
+  url = "directory/administrativeUnits"
   body = {
     displayName = "acctest%[1]s"
   }
@@ -645,7 +645,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/applications"
+  url = "applications"
   body = {
     displayName = "acctest%[1]s"
   }
@@ -718,7 +718,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/directory/administrativeUnits/${azuread_administrative_unit.test.object_id}/members/$ref"
+  url = "directory/administrativeUnits/${azuread_administrative_unit.test.object_id}/members/$ref"
   body = {
     "@odata.id" = "https://graph.microsoft.com/v1.0/directoryObjects/${azuread_user.test.object_id}"
   }
@@ -798,7 +798,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/applications/${azuread_application.test.object_id}/owners/$ref"
+  url = "applications/${azuread_application.test.object_id}/owners/$ref"
   body = {
     "@odata.id" = "https://graph.microsoft.com/v1.0/directoryObjects/${azuread_user.test.object_id}"
   }
@@ -871,7 +871,7 @@ moved {
 }
 
 resource "msgraph_resource" "test" {
-  url = "/directoryRoles/${azuread_directory_role.test.object_id}/members/$ref"
+  url = "directoryRoles/${azuread_directory_role.test.object_id}/members/$ref"
   body = {
     "@odata.id" = "https://graph.microsoft.com/v1.0/directoryObjects/${azuread_user.test.object_id}"
   }
@@ -962,7 +962,7 @@ locals {
 }
 
 resource "msgraph_resource" "test" {
-  url = "${azuread_service_principal.test.id}/claimsMappingPolicies/$ref"
+  url = "servicePrincipals/${azuread_service_principal.test.object_id}/claimsMappingPolicies/$ref"
   body = {
     "@odata.id" = "https://graph.microsoft.com/v1.0/directoryObjects/${local.policyObjectId}"
   }

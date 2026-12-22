@@ -992,6 +992,7 @@ func (r *MSGraphResource) MoveState(ctx context.Context) []resource.StateMover {
 					response.Diagnostics.AddError("Invalid source state", "The source state does not contain an id")
 					return
 				}
+				requestID = strings.TrimPrefix(requestID, "/")
 
 				var urlValue, idValue string
 				switch request.SourceTypeName {
@@ -1002,7 +1003,7 @@ func (r *MSGraphResource) MoveState(ctx context.Context) []resource.StateMover {
 						response.Diagnostics.AddError("Invalid source ID", fmt.Sprintf("The source ID %q is not in the expected format for an azuread_group_member resource", requestID))
 						return
 					}
-					urlValue = fmt.Sprintf("/groups/%s/members/$ref", ids[0])
+					urlValue = fmt.Sprintf("groups/%s/members/$ref", ids[0])
 					idValue = ids[1]
 				case "azuread_administrative_unit_member",
 					"azuread_application_owner",
@@ -1023,9 +1024,6 @@ func (r *MSGraphResource) MoveState(ctx context.Context) []resource.StateMover {
 						return
 					}
 					urlValue = requestID[:lastIndex]
-					if !strings.HasPrefix(urlValue, "/") {
-						urlValue = "/" + urlValue
-					}
 					idValue = requestID[lastIndex+1:]
 				}
 
