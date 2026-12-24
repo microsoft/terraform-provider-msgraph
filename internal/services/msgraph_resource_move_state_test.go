@@ -1,13 +1,17 @@
 package services_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/microsoft/terraform-provider-msgraph/internal/acceptance"
 	"github.com/microsoft/terraform-provider-msgraph/internal/acceptance/check"
+	"github.com/microsoft/terraform-provider-msgraph/internal/clients"
+	"github.com/microsoft/terraform-provider-msgraph/internal/utils/consistency"
 )
 
 func externalProvidersAzureAD() map[string]resource.ExternalProvider {
@@ -17,6 +21,24 @@ func externalProvidersAzureAD() map[string]resource.ExternalProvider {
 			VersionConstraint: "3.3.0",
 		},
 	}
+}
+
+// The AzureAD provider performs a post-create read but doesn't wait for
+// eventual consistency. Subsequent reads may miss the relationship
+// due to replication delays.
+type eventuallyConsistentMSGraphResource struct {
+	MSGraphTestResource
+}
+
+func (r eventuallyConsistentMSGraphResource) Exists(ctx context.Context, client *clients.Client, state *terraform.InstanceState) (*bool, error) {
+	err := consistency.WaitForUpdate(ctx, func(ctx context.Context) (*bool, error) {
+		return r.MSGraphTestResource.Exists(ctx, client, state)
+	})
+	if err != nil {
+		return nil, err
+	}
+	found := true
+	return &found, nil
 }
 
 func TestAcc_ResourceMoveState_Application(t *testing.T) {
@@ -203,7 +225,7 @@ func TestAcc_ResourceMoveState_GroupMember(t *testing.T) {
 			Config:            r.moveStateGroupMemberMoved(data),
 			ExternalProviders: externalProvidersAzureAD(),
 			Check: resource.ComposeTestCheckFunc(
-				check.That(data.ResourceName).Exists(r),
+				check.That(data.ResourceName).Exists(eventuallyConsistentMSGraphResource{r}),
 			),
 			ConfigPlanChecks: resource.ConfigPlanChecks{
 				PreApply: []plancheck.PlanCheck{
@@ -257,7 +279,7 @@ func TestAcc_ResourceMoveState_ApplicationOwner(t *testing.T) {
 			Config:            r.moveStateApplicationOwnerMoved(data),
 			ExternalProviders: externalProvidersAzureAD(),
 			Check: resource.ComposeTestCheckFunc(
-				check.That(data.ResourceName).Exists(r),
+				check.That(data.ResourceName).Exists(eventuallyConsistentMSGraphResource{r}),
 			),
 			ConfigPlanChecks: resource.ConfigPlanChecks{
 				PreApply: []plancheck.PlanCheck{
