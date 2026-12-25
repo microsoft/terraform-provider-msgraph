@@ -354,6 +354,30 @@ func TestAcc_ResourceFederatedIdentityCredentialClaimsExpression(t *testing.T) {
 	})
 }
 
+func TestAcc_ResourceRemoveNestedKey(t *testing.T) {
+	data := acceptance.BuildTestData(t, "msgraph_resource", "test")
+
+	r := MSGraphTestResource{}
+
+	data.ResourceTest(t, r, []resource.TestStep{
+		{
+			Config: r.applicationOptionalClaims(`idToken = [{ name = "email" }]`),
+			Check: resource.ComposeTestCheckFunc(
+				check.That(data.ResourceName).Exists(r),
+				check.That(data.ResourceName).Key("output.idToken").HasValue("email"),
+			),
+		},
+		{
+			Config: r.applicationOptionalClaims(""),
+			Check: resource.ComposeTestCheckFunc(
+				check.That(data.ResourceName).Exists(r),
+				check.That(data.ResourceName).Key("output.accessToken").HasValue("email"),
+				check.That(data.ResourceName).Key("output.idToken").DoesNotExist(),
+			),
+		},
+	})
+}
+
 func TestAcc_ResourceImport_InvalidIDFormat(t *testing.T) {
 	data := acceptance.BuildTestData(t, "msgraph_resource", "test")
 
@@ -836,6 +860,25 @@ resource "msgraph_resource" "test" {
   }
 }
 `, value)
+}
+
+func (r MSGraphTestResource) applicationOptionalClaims(idToken string) string {
+	return fmt.Sprintf(`
+resource "msgraph_resource" "test" {
+  url = "applications"
+  body = {
+    displayName = "My Application"
+    optionalClaims = {
+      accessToken = [{ name = "email" }]
+      %s
+    }
+  }
+  response_export_values = {
+    accessToken = "optionalClaims.accessToken[0].name"
+    idToken     = "optionalClaims.idToken[0].name"
+  }
+}
+`, idToken)
 }
 
 func (r MSGraphTestResource) applicationWithPasswordCredentials(enabled bool) string {

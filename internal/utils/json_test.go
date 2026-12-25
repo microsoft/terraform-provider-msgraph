@@ -334,6 +334,35 @@ func TestDiffObject(t *testing.T) {
 			},
 		},
 		{
+			name: "key removed from nested object -> full object sent",
+			old: map[string]interface{}{
+				"displayName": "test",
+				"optionalClaims": map[string]interface{}{
+					"accessToken": []interface{}{map[string]interface{}{"name": "email"}},
+					"idToken":     []interface{}{map[string]interface{}{"name": "email"}},
+				},
+			},
+			newV: map[string]interface{}{
+				"displayName": "test",
+				"optionalClaims": map[string]interface{}{
+					"accessToken": []interface{}{map[string]interface{}{"name": "email"}},
+				},
+			},
+			opt: UpdateJsonOption{},
+			want: map[string]interface{}{
+				"optionalClaims": map[string]interface{}{
+					"accessToken": []interface{}{map[string]interface{}{"name": "email"}},
+				},
+			},
+		},
+		{
+			name: "key removed from body -> no change",
+			old:  map[string]interface{}{"displayName": "test", "notes": "old"},
+			newV: map[string]interface{}{"displayName": "test"},
+			opt:  UpdateJsonOption{},
+			want: nil,
+		},
+		{
 			name: "complex type differing only by redacted leaf -> no change",
 			old: map[string]interface{}{
 				"credentials": map[string]interface{}{"displayName": "cred", "secretText": "s3cret"},
